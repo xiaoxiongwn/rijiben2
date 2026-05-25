@@ -1166,10 +1166,33 @@ fun exportDiaries(context: Context, entries: List<DiaryEntry>): String? {
             jsonArray.put(obj)
         }
 
+        val ts = System.currentTimeMillis()
+        val name = "diary_backup_$ts.json"
+        val content = jsonArray.toString(2)
+
+        // 优先：写入公共 Download/DiaryBackup 目录（卸载 App 后文件保留）
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/json")
+                put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "Download/DiaryBackup")
+            }
+            val uri = context.contentResolver.insert(
+                android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
+            )
+            if (uri != null) {
+                context.contentResolver.openOutputStream(uri)?.use { os ->
+                    os.write(content.toByteArray(Charsets.UTF_8))
+                }
+                return "Download/DiaryBackup/$name"
+            }
+        }
+
+        // 兜底（Android 9 及以下，或上面失败）：仍写到 App 私有外部目录，但提示用户复制
         val backupDir = File(context.getExternalFilesDir(null), "DiaryBackup")
         backupDir.mkdirs()
-        val file = File(backupDir, "diary_backup_${System.currentTimeMillis()}.json")
-        file.writeText(jsonArray.toString(2))
+        val file = File(backupDir, name)
+        file.writeText(content)
         file.absolutePath
     } catch (e: Exception) {
         e.printStackTrace()
